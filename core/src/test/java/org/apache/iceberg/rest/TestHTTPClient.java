@@ -134,6 +134,47 @@ public class TestHTTPClient {
   }
 
   @Test
+  public void testDefaultUserAgent() {
+    assertThat(HTTPClient.userAgent(Map.of())).isEqualTo("iceberg-java/" + IcebergBuild.version());
+  }
+
+  @Test
+  public void testUserAgentWithPrefix() {
+    assertThat(
+            HTTPClient.userAgent(
+                Map.of(HTTPClient.REST_USER_AGENT_PREFIX, "Spark/4.0.0 iceberg-spark/1.9.0")))
+        .isEqualTo("Spark/4.0.0 iceberg-spark/1.9.0 iceberg-java/" + IcebergBuild.version());
+  }
+
+  @Test
+  public void testUserAgentWithBlankPrefix() {
+    assertThat(HTTPClient.userAgent(Map.of(HTTPClient.REST_USER_AGENT_PREFIX, "  ")))
+        .isEqualTo("iceberg-java/" + IcebergBuild.version());
+  }
+
+  @Test
+  public void testExplicitUserAgentOverridesPrefix() {
+    assertThat(
+            HTTPClient.userAgent(
+                Map.of(
+                    HTTPClient.REST_USER_AGENT,
+                    TEST_USER_AGENT,
+                    HTTPClient.REST_USER_AGENT_PREFIX,
+                    "Spark/4.0.0")))
+        .isEqualTo(TEST_USER_AGENT);
+  }
+
+  @ParameterizedTest
+  @ValueSource(strings = {"Spark/4.0.0\r\nX-Evil: 1", "Spark/4.0.0\n", "Spark\t/4", "café/1"})
+  public void testUserAgentPrefixWithInvalidCharacters(String prefix) {
+    assertThatThrownBy(
+            () -> HTTPClient.userAgent(ImmutableMap.of(HTTPClient.REST_USER_AGENT_PREFIX, prefix)))
+        .isInstanceOf(IllegalArgumentException.class)
+        .hasMessageStartingWith(
+            "Invalid rest.client.user-agent.prefix: must contain only visible ASCII characters");
+  }
+
+  @Test
   public void testPostSuccess() throws Exception {
     testHttpMethodOnSuccess(HttpMethod.POST);
   }
@@ -188,7 +229,7 @@ public class TestHTTPClient {
           request("/" + path).withMethod(HttpMethod.HEAD.name().toUpperCase(Locale.ROOT));
       HttpResponse mockResponse = response().withStatusCode(200);
       proxyServer.when(mockRequest).respond(mockResponse);
-      clientWithProxy.head(path, ImmutableMap.of(), (onError) -> {});
+      clientWithProxy.head(path, ImmutableMap.of(), onError -> {});
       proxyServer.verify(mockRequest, VerificationTimes.exactly(1));
     }
   }
@@ -232,7 +273,7 @@ public class TestHTTPClient {
           request("/" + path).withMethod(HttpMethod.HEAD.name().toUpperCase(Locale.ROOT));
       HttpResponse mockResponse = response().withStatusCode(200);
       proxyServer.when(mockRequest).respond(mockResponse);
-      clientWithProxy.head(path, ImmutableMap.of(), (onError) -> {});
+      clientWithProxy.head(path, ImmutableMap.of(), onError -> {});
       proxyServer.verify(mockRequest, VerificationTimes.exactly(1));
     }
   }
@@ -267,7 +308,7 @@ public class TestHTTPClient {
           request("/" + path).withMethod(HttpMethod.HEAD.name().toUpperCase(Locale.ROOT));
       HttpResponse mockResponse = response().withStatusCode(200);
       proxyServer.when(mockRequest).respond(mockResponse);
-      clientWithProxy.head(path, ImmutableMap.of(), (onError) -> {});
+      clientWithProxy.head(path, ImmutableMap.of(), onError -> {});
       proxyServer.verify(mockRequest, VerificationTimes.exactly(1));
     }
   }
@@ -485,7 +526,7 @@ public class TestHTTPClient {
               .uri(String.format("https://127.0.0.1:%d", tlsPort))
               .withAuthSession(AuthSession.EMPTY)
               .build()) {
-        assertThatThrownBy(() -> builtInVerifierClient.head(path, Map.of(), (unused) -> {}))
+        assertThatThrownBy(() -> builtInVerifierClient.head(path, Map.of(), unused -> {}))
             .rootCause()
             .isInstanceOf(CertificateException.class)
             .hasMessage("No subject alternative names matching IP address 127.0.0.1 found");
@@ -501,7 +542,7 @@ public class TestHTTPClient {
               .uri(String.format("https://127.0.0.1:%d", tlsPort))
               .withAuthSession(AuthSession.EMPTY)
               .build()) {
-        assertThatCode(() -> customVerifierClient.head(path, Map.of(), (unused) -> {}))
+        assertThatCode(() -> customVerifierClient.head(path, Map.of(), unused -> {}))
             .doesNotThrowAnyException();
       }
     }
@@ -529,7 +570,7 @@ public class TestHTTPClient {
               .withDelay(TimeUnit.MILLISECONDS, 5000);
       mockServer.when(mockRequest).respond(mockResponse);
 
-      assertThatThrownBy(() -> client.head(path, ImmutableMap.of(), (unused) -> {}))
+      assertThatThrownBy(() -> client.head(path, ImmutableMap.of(), unused -> {}))
           .cause()
           .isInstanceOf(SocketTimeoutException.class)
           .hasMessage("Read timed out");

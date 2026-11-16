@@ -93,6 +93,10 @@ public class HTTPClient extends BaseHTTPClient {
   static final String REST_PROXY_USERNAME = "rest.client.proxy.username";
   static final String REST_PROXY_PASSWORD = "rest.client.proxy.password";
   static final String REST_USER_AGENT = "rest.client.user-agent";
+  static final String REST_USER_AGENT_PREFIX = "rest.client.user-agent.prefix";
+
+  private static final int MIN_VISIBLE_ASCII = 0x20;
+  private static final int MAX_VISIBLE_ASCII = 0x7E;
 
   @VisibleForTesting
   static final String REST_CONNECTION_TIMEOUT_MS = "rest.client.connection-timeout-ms";
@@ -132,10 +136,7 @@ public class HTTPClient extends BaseHTTPClient {
     clientBuilder.setRetryStrategy(
         new ExponentialHttpRequestRetryStrategy(maxRetries, keyLifetime));
 
-    String userAgent = PropertyUtil.propertyAsString(properties, REST_USER_AGENT, null);
-    if (userAgent != null) {
-      clientBuilder.setUserAgent(userAgent);
-    }
+    clientBuilder.setUserAgent(userAgent(properties));
 
     if (proxy != null) {
       if (proxyCredsProvider != null) {
@@ -189,6 +190,32 @@ public class HTTPClient extends BaseHTTPClient {
       LOG.warn("Ignoring malformed idempotency-key lifetime: {}", lifetime, e);
       return null;
     }
+  }
+
+  /**
+   * Returns the User-Agent to send. An explicit {@link #REST_USER_AGENT} wins. Otherwise, the
+   * Iceberg library token is used, preceded by the optional {@link #REST_USER_AGENT_PREFIX} that
+   * engines and integrations use to identify themselves, as the REST spec recommends.
+   */
+  @VisibleForTesting
+  static String userAgent(Map<String, String> properties) {
+    String userAgent = PropertyUtil.propertyAsString(properties, REST_USER_AGENT, null);
+    if (userAgent != null) {
+      return userAgent;
+    }
+
+    String libraryToken = "iceberg-java/" + IcebergBuild.version();
+    String prefix = PropertyUtil.propertyAsString(properties, REST_USER_AGENT_PREFIX, null);
+    if (prefix == null || prefix.trim().isEmpty()) {
+      return libraryToken;
+    }
+
+    Preconditions.checkArgument(
+        prefix.chars().allMatch(c -> c >= MIN_VISIBLE_ASCII && c <= MAX_VISIBLE_ASCII),
+        "Invalid %s: must contain only visible ASCII characters and spaces: %s",
+        REST_USER_AGENT_PREFIX,
+        prefix);
+    return prefix.trim() + " " + libraryToken;
   }
 
   private static String extractResponseBodyAsString(ClassicHttpResponse response) {
